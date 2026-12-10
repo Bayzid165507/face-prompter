@@ -24,6 +24,12 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-within{outline:2px solid #0a84ff;outline-offset:2px}
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
 #cam.mirror{transform:scaleX(-1)}
+#cam.fit{object-fit:contain}
+#zoom{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));z-index:11;display:none;gap:6px;padding:4px;border-radius:999px;background:rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#zoom.on{display:flex}
+#zoom button{min-width:44px;height:44px;border-radius:999px;font-size:14px;font-weight:700;padding:0 8px;font-variant-numeric:tabular-nums}
+#zoom button.act{background:rgba(255,255,255,.2);color:#ffd60a}
+body.live #zoom{bottom:calc(190px + env(safe-area-inset-bottom))}
 #start{position:fixed;inset:0;display:grid;place-content:center;gap:18px;text-align:center;padding:24px;background:radial-gradient(circle at 50% 30%,#2a2a2e,#000 70%);z-index:30}
 #start h1{font-size:34px;line-height:1.05;margin:0;font-weight:800}
 #start p{margin:0;color:var(--mut);max-width:30ch;justify-self:center}
@@ -94,6 +100,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
   <span id="pausedTag">Thamano · tap = chalu</span>
 </div>
 
+<div id="zoom" aria-label="Camera zoom"></div>
 <div id="spd">Speed <b id="spdV"></b></div>
 <div id="time">00:00</div>
 <div id="count"></div>
@@ -137,6 +144,9 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
   <div class="tog"><label for="tMirTxt">Text mirror (glass prompter er jonno)</label><input type="checkbox" id="tMirTxt"></div>
   <div class="tog"><label for="tLeft">Text left-align</label><input type="checkbox" id="tLeft"></div>
   <div class="tog"><label for="tGuide">Reading line arrow</label><input type="checkbox" id="tGuide"></div>
+  <div class="tog"><label for="selView">Camera view</label><select id="selView"><option value="fit">Full frame (crop chara)</option><option value="fill">Full screen (crop)</option></select></div>
+  <div class="tog"><label for="selAsp">Video shape</label><select id="selAsp"><option value="9:16">9:16 (Shorts/Reels)</option><option value="3:4">3:4 (beshi wide)</option></select></div>
+  <div class="set" id="zFine" hidden><label for="sZoom">Zoom (fine)</label><output id="oZoom"></output><input type="range" id="sZoom" min="1" max="2" step="0.05"></div>
   <div class="tog"><label for="selQ">Video quality</label><select id="selQ"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (jodi support kore)</option></select></div>
   <div class="tog"><label for="selCam">Camera</label><select id="selCam"><option value="user">Front (selfie)</option><option value="environment">Back</option></select></div>
   <div class="row" style="margin-top:14px">
@@ -162,7 +172,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user'};
+const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user',view:'fit',asp:'9:16',zoom:1};
 try{Object.assign(S,JSON.parse(localStorage.getItem('fp.set')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('fp.set',JSON.stringify(S))}catch(e){}};
 let script='';try{script=localStorage.getItem('fp.txt')||''}catch(e){}
@@ -182,6 +192,7 @@ function apply(){
   $('oSpeed').textContent=S.speed;$('oFont').textContent=S.font+'px';$('oH').textContent=S.h+'%';
   $('oOp').textContent=S.op+'%';$('oGy').textContent=S.gy+'%';$('spdV').textContent=S.speed;
   cam.classList.toggle('mirror',S.cam==='user');
+  cam.classList.toggle('fit',S.view==='fit');
   render();
 }
 function render(){
@@ -214,9 +225,10 @@ prompt.addEventListener('pointercancel',()=>{dy=null});
 /* ---------- camera ---------- */
 async function startCam(){
   if(stream)stream.getTracks().forEach(t=>t.stop());
-  const q=+S.q,dims=q===720?[1280,720]:q===1080?[1920,1080]:[3840,2160];
+  const q=+S.q,long=q===720?1280:q===1080?1920:3840;
+  const short=S.asp==='3:4'?Math.round(long*3/4):Math.round(long*9/16);
   const portrait=innerHeight>innerWidth;
-  const video={facingMode:S.cam,width:{ideal:portrait?dims[1]:dims[0]},height:{ideal:portrait?dims[0]:dims[1]},frameRate:{ideal:30}};
+  const video={facingMode:S.cam,width:{ideal:portrait?short:long},height:{ideal:portrait?long:short},aspectRatio:{ideal:portrait?short/long:long/short},frameRate:{ideal:30}};
   try{
     stream=await navigator.mediaDevices.getUserMedia({video,audio:{echoCancellation:true,noiseSuppression:true}});
   }catch(e){
@@ -224,8 +236,41 @@ async function startCam(){
     catch(e2){throw e2}
   }
   cam.srcObject=stream;await cam.play().catch(()=>{});
-  apply();
+  apply();setupZoom();
 }
+
+/* ---------- zoom (hardware zoom, so it is also in the recorded video) ---------- */
+let zMin=1,zMax=1;
+function vTrack(){return stream&&stream.getVideoTracks()[0]}
+function setupZoom(){
+  const z=$('zoom'),t=vTrack();z.innerHTML='';z.classList.remove('on');$('zFine').hidden=true;
+  const caps=t&&t.getCapabilities?t.getCapabilities():{};
+  if(!caps.zoom||caps.zoom.max<=caps.zoom.min){return}
+  zMin=caps.zoom.min;zMax=caps.zoom.max;
+  const stops=[...new Set([zMin,0.5,1,2,3].filter(v=>v>=zMin-1e-6&&v<=zMax+1e-6).map(v=>Math.round(v*100)/100))].sort((a,b)=>a-b);
+  for(const v of stops){const b=document.createElement('button');b.dataset.z=v;b.textContent=(v<1?String(v).replace(/^0/,''):v)+'×';b.onclick=()=>setZoom(v);z.appendChild(b)}
+  z.classList.add('on');
+  const s=$('sZoom');s.min=zMin;s.max=Math.min(zMax,10);s.step=caps.zoom.step||0.05;$('zFine').hidden=false;
+  setZoom(Math.min(Math.max(S.zoom||1,zMin),zMax),true);
+}
+async function setZoom(v,quiet){
+  const t=vTrack();if(!t)return;
+  try{await t.applyConstraints({zoom:v})}
+  catch(e){try{await t.applyConstraints({advanced:[{zoom:v}]})}catch(e2){if(!quiet)toast('Zoom change hoyni');return}}
+  const real=(t.getSettings&&t.getSettings().zoom)||v;
+  S.zoom=real;save();
+  for(const b of $('zoom').children)b.classList.toggle('act',Math.abs(+b.dataset.z-real)<.05);
+  $('sZoom').value=real;$('oZoom').textContent=(+real).toFixed(1)+'×';
+}
+$('sZoom').addEventListener('input',e=>setZoom(+e.target.value,true));
+/* pinch on the camera image */
+const pts=new Map();let pinch0=0,zoom0=1;
+cam.style.touchAction='none';
+cam.addEventListener('pointerdown',e=>{pts.set(e.pointerId,e.clientX+','+e.clientY);if(pts.size===2){pinch0=dist();zoom0=S.zoom||1}});
+cam.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e.clientX+','+e.clientY);if(pts.size===2&&pinch0&&zMax>zMin){setZoom(Math.min(zMax,Math.max(zMin,zoom0*dist()/pinch0)),true)}});
+const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch0=0};
+cam.addEventListener('pointerup',up);cam.addEventListener('pointercancel',up);
+function dist(){const[a,b]=[...pts.values()].map(s=>s.split(',').map(Number));return Math.hypot(a[0]-b[0],a[1]-b[1])||1}
 $('go').onclick=async()=>{
   $('startErr').textContent='';
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('startErr').textContent='Ei browser e camera nei. iPhone e Safari diye https link ta khulun.';return}
@@ -355,8 +400,10 @@ const binds=[['sSpeed','speed'],['sFont','font'],['sH','h'],['sOp','op'],['sGy',
 function syncInputs(){
   for(const[id,k]of binds)$(id).value=S[k];
   $('tCount').checked=S.count;$('tMirTxt').checked=S.mirTxt;$('tLeft').checked=S.left;$('tGuide').checked=S.guide;
-  $('selQ').value=S.q;$('selCam').value=S.cam;
+  $('selQ').value=S.q;$('selCam').value=S.cam;$('selView').value=S.view;$('selAsp').value=S.asp;
 }
+$('selView').onchange=e=>{S.view=e.target.value;save();apply()};
+$('selAsp').onchange=async e=>{S.asp=e.target.value;save();if(stream)await startCam().catch(err=>toast(err.message))};
 for(const[id,k]of binds)$(id).addEventListener('input',e=>{S[k]=+e.target.value;save();apply()});
 [['tCount','count'],['tMirTxt','mirTxt'],['tLeft','left'],['tGuide','guide']].forEach(([id,k])=>$(id).onchange=e=>{S[k]=e.target.checked;save();apply()});
 $('selQ').onchange=async e=>{S.q=e.target.value;save();if(stream)await startCam().catch(err=>toast(err.message))};
