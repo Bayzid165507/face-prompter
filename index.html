@@ -421,9 +421,48 @@ function recSource(){
   if(effLook()==='normal'&&!needCrop())return stream;
   if(!procStart())return stream;
   recViaCanvas=true;updateLook();
-  const out=proc.captureStream(30);
-  stream.getAudioTracks().forEach(t=>out.addTrack(t));
-  return out;
+  /* kept in a variable for the whole take so Safari cannot garbage-collect the canvas stream mid-recording */
+  recOut=proc.captureStream(30);
+  stream.getAudioTracks().forEach(t=>recOut.addTrack(t));
+  return recOut;
+}
+let recOut=null;
+
+/* Safari's sliced MP4 sometimes gives one frame a duration of 0xFFFFFFFF. iPhone Photos/Files then hold that
+   frame for ever (picture freezes, sound goes on). Find those values in the moof/traf/trun boxes and replace
+   them with the track's normal frame duration. Only small header boxes are read; the video data is never copied. */
+function mp4Boxes(dv,s,e,cb){let p=s;while(p+8<=e){let size=dv.getUint32(p),hdr=8;if(size===1){size=Number(dv.getBigUint64(p+8));hdr=16}else if(size===0)size=e-p;if(size<8||p+size>e)break;cb(String.fromCharCode(dv.getUint8(p+4),dv.getUint8(p+5),dv.getUint8(p+6),dv.getUint8(p+7)),p+hdr,p+size);p+=size}}
+function patchMoof(dv,len,good){
+  let n=0,track=0;
+  const fix=q=>{const d=dv.getUint32(q);if(d===0xFFFFFFFF){dv.setUint32(q,good[track]||1);n++}else if(d>0&&d<0x1000000)good[track]=d};
+  mp4Boxes(dv,8,len,(t,s,e)=>{if(t!=='traf')return;
+    mp4Boxes(dv,s,e,(t2,s2,e2)=>{
+      if(t2==='tfhd'){const fl=dv.getUint32(s2)&0xffffff;track=dv.getUint32(s2+4);let q=s2+8;if(fl&1)q+=8;if(fl&2)q+=4;if(fl&8)fix(q)}
+      else if(t2==='trun'){const fl=dv.getUint32(s2)&0xffffff;let q=s2+4;const cnt=dv.getUint32(q);q+=4;if(fl&1)q+=4;if(fl&4)q+=4;
+        for(let i=0;i<cnt&&q<e2;i++){if(fl&0x100){fix(q);q+=4}if(fl&0x200)q+=4;if(fl&0x400)q+=4;if(fl&0x800)q+=4}}
+    })});
+  return n;
+}
+async function fixMp4(blob){
+  try{
+    const parts=[],good={};let pos=0,last=0,fixed=0;
+    while(pos+8<=blob.size){
+      const h=new DataView(await blob.slice(pos,Math.min(pos+16,blob.size)).arrayBuffer());
+      let size=h.getUint32(0);
+      const type=String.fromCharCode(h.getUint8(4),h.getUint8(5),h.getUint8(6),h.getUint8(7));
+      if(size===1)size=Number(h.getBigUint64(8));else if(size===0)size=blob.size-pos;
+      if(size<8||pos+size>blob.size)break;
+      if(type==='moof'){
+        const m=new Uint8Array(await blob.slice(pos,pos+size).arrayBuffer());
+        const n=patchMoof(new DataView(m.buffer),m.length,good);
+        if(n){fixed+=n;parts.push(blob.slice(last,pos),m);last=pos+size}
+      }
+      pos+=size;
+    }
+    if(!fixed)return{blob,fixed:0};
+    parts.push(blob.slice(last));
+    return{blob:new Blob(parts,{type:blob.type}),fixed};
+  }catch(e){return{blob,fixed:0,err:e.message}}
 }
 async function startRec(){
   if(!stream){toast('Start the camera first');return}
@@ -450,9 +489,9 @@ async function startRec(){
   t0=Date.now();rlogReset();
   rlog(`Start · ${recMime} · ${Math.round(opts.videoBitsPerSecond/1e5)/10} Mbps · ${src===stream?'direct camera':'canvas '+proc.width+'×'+proc.height} · camera ${cam.videoWidth}×${cam.videoHeight}`);
   await keepAwake();
-  /* iPhone (MP4): record in one piece. Recording in 1-second slices makes a fragmented MP4 whose picture
-     can stop in players while the sound goes on. */
-  if(recMime.includes('mp4'))rec.start();else rec.start(1000);
+  /* Always record in 1-second slices. Safari recording MP4 in one piece drops all video after ~15-60 s
+     while the sound and the file length carry on (WebKit bug 315091). The sliced file is then repaired in fixMp4(). */
+  rec.start(1000);
   $('time').textContent='00:00';$('time').classList.add('on');
   tick=setInterval(()=>{
     $('time').textContent=fmt((Date.now()-t0)/1000);
@@ -491,8 +530,14 @@ function stopRec(){
   if(rec&&rec.state!=='inactive'){rlog('Stop');rec.stop()}
   setTimeout(()=>{recViaCanvas=false;updateLook()},300);
 }
-function finish(){
-  recBlob=new Blob(chunks,{type:recMime.split(';')[0]});
+async function finish(){
+  recBlob=new Blob(chunks,{type:recMime.split(';')[0]});chunks=[];recOut=null;
+  if(recMime.includes('mp4')){
+    toast('Preparing video…',60000);
+    const r=await fixMp4(recBlob);recBlob=r.blob;
+    rlog(r.fixed?`Repaired ${r.fixed} broken frame timing${r.fixed>1?'s':''} (Safari bug)`:r.err?'Repair check failed: '+r.err:'File check OK');
+    $('toast').classList.remove('on');
+  }
   if(recUrl)URL.revokeObjectURL(recUrl);
   recUrl=URL.createObjectURL(recBlob);
   const ext=recMime.includes('mp4')?'mp4':'webm';
