@@ -195,6 +195,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
   </div>
   <div class="row"><button class="pill red" id="retake">Delete &amp; record again</button></div>
   <p class="meta" id="revMeta"></p>
+  <details><summary class="meta">Recording log (send a screenshot if a video stops)</summary><pre id="rlog" style="white-space:pre-wrap;font-size:12px;color:var(--mut);margin:6px 0 0"></pre></details>
 </section>
 
 <div id="toast"></div>
@@ -298,7 +299,7 @@ async function startCam(){
     if(upright())break;
     if(i===vs.length-1)await openCam(vs[0]); // none upright: take the sharpest and crop it on the canvas
   }
-  apply();setupZoom();updateLook();
+  apply();setupZoom();updateLook();watchTracks(stream);keepAwake();
 }
 
 /* ---------- zoom (hardware zoom, so it is also in the recorded video) ---------- */
@@ -429,6 +430,7 @@ async function startRec(){
   const mime=pickMime();
   if(mime===null){toast('Video recording is not supported in this browser');return}
   closeSheets();
+  keepAwake(); // ask right on the tap, while iPhone still counts it as a user action
   document.body.classList.add('live');$('rec').classList.add('on');recording=true;
   await countdown();
   if(!recording)return;
@@ -442,25 +444,49 @@ async function startRec(){
   recMime=rec.mimeType||mime||'video/mp4';
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=finish;
+  rec.onerror=e=>rlog('Recorder error: '+((e.error&&e.error.name)||'unknown'));
+  t0=Date.now();rlogReset();
+  rlog(`Start · ${recMime} · ${Math.round(opts.videoBitsPerSecond/1e5)/10} Mbps · ${src===stream?'direct camera':'canvas '+proc.width+'×'+proc.height} · camera ${cam.videoWidth}×${cam.videoHeight}`);
+  await keepAwake();
   /* iPhone (MP4): record in one piece. Recording in 1-second slices makes a fragmented MP4 whose picture
      can stop in players while the sound goes on. */
   if(recMime.includes('mp4'))rec.start();else rec.start(1000);
-  t0=Date.now();$('time').textContent='00:00';$('time').classList.add('on');
-  let lastCT=-1,lastMove=Date.now();
+  $('time').textContent='00:00';$('time').classList.add('on');
   tick=setInterval(()=>{
     $('time').textContent=fmt((Date.now()-t0)/1000);
-    /* watchdog: if iPhone pauses or stalls the camera picture, start it again */
     if(cam.paused&&stream)cam.play().catch(()=>{});
-    if(cam.currentTime!==lastCT){lastCT=cam.currentTime;lastMove=Date.now()}
-    else if(Date.now()-lastMove>1500&&stream){lastMove=Date.now();cam.srcObject=stream;cam.play().catch(()=>{})}
-    const vt=vTrack();if(vt&&vt.readyState==='ended')toast('Camera stopped. Tap stop to save what was recorded.',4000);
   },250);
   play();
 }
+
+/* ---------- keep the screen awake + recording log ---------- */
+/* iPhone dims and locks the screen after the Auto-Lock time (often 30 s or 1 min) even while the camera
+   is recording in Safari. When that happens iOS cuts the camera and the mic, so the video stops part-way.
+   A Screen Wake Lock keeps the screen on. */
+let wake=null;
+async function keepAwake(){
+  try{
+    if('wakeLock' in navigator){if(!wake||wake.released){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{if(recording)rlog('Screen wake lock released')});}rlog('Screen kept awake ✓')}
+    else rlog('Screen wake lock NOT supported: set Auto-Lock to Never');
+  }catch(e){rlog('Screen wake lock failed ('+e.name+'): set Auto-Lock to Never')}
+}
+let rl=[];
+function rlogReset(){rl=[];}
+function rlog(m){rl.push(fmt((Date.now()-t0)/1000)+'  '+m);const el=$('rlog');if(el)el.textContent=rl.join('\n')}
+function watchTracks(s){
+  if(!s)return;
+  for(const t of s.getTracks()){
+    const k=t.kind==='video'?'Camera':'Mic';
+    t.addEventListener('mute',()=>{if(recording){rlog(k+' interrupted by iPhone');toast(k+' was interrupted by the iPhone',4000)}});
+    t.addEventListener('unmute',()=>{if(recording)rlog(k+' back')});
+    t.addEventListener('ended',()=>{if(recording){rlog(k+' stopped');toast(k+' stopped. Tap stop to save.',5000)}});
+  }
+}
+document.addEventListener('visibilitychange',()=>{if(recording)rlog(document.hidden?'Screen locked / app left':'Back on screen');if(!document.hidden&&stream)keepAwake()});
 function stopRec(){
   recording=false;pause();clearInterval(tick);$('time').classList.remove('on');
   document.body.classList.remove('live');$('rec').classList.remove('on');
-  if(rec&&rec.state!=='inactive')rec.stop();
+  if(rec&&rec.state!=='inactive'){rlog('Stop');rec.stop()}
   setTimeout(()=>{recViaCanvas=false;updateLook()},300);
 }
 function finish(){
@@ -471,6 +497,7 @@ function finish(){
   const name='prompter-'+new Date().toLocaleString('sv').replace(/[: ]/g,'-').slice(0,19)+'.'+ext;
   $('play').src=recUrl;$('dl').href=recUrl;$('dl').download=name;$('save').dataset.name=name;
   $('revMeta').textContent=`${fmt((Date.now()-t0)/1000)} · ${(recBlob.size/1048576).toFixed(1)} MB · ${ext.toUpperCase()}`;
+  rlog(`Saved ${(recBlob.size/1048576).toFixed(1)} MB`);
   openSheet('review');
 }
 $('rec').onclick=()=>{if(counting){recording=false;$('count').classList.remove('on');counting=false;document.body.classList.remove('live');$('rec').classList.remove('on');return}recording?stopRec():startRec()};
