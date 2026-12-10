@@ -25,6 +25,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-with
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
 #cam.mirror{transform:scaleX(-1)}
 #cam.fit{object-fit:contain}
+#proc{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#111;display:none;pointer-events:none}
+#proc.on{display:block}#proc.mirror{transform:scaleX(-1)}#proc.fit{object-fit:contain}
+#looks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:12px 0;border-bottom:1px solid #2c2c2e}
+#looks button{min-height:64px;border-radius:12px;background:#2c2c2e;font-size:14px;font-weight:600;display:grid;place-items:center;gap:4px;padding:8px 4px;border:2px solid transparent}
+#looks button i{width:28px;height:14px;border-radius:7px;display:block}
+#looks button.act{border-color:#ffd60a}
+.lk-title{font-size:16px;padding-top:12px}
 #zoom{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));z-index:11;display:none;gap:6px;padding:4px;border-radius:999px;background:rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #zoom.on{display:flex}
 #zoom button{min-width:44px;height:44px;border-radius:999px;font-size:14px;font-weight:700;padding:0 8px;font-variant-numeric:tabular-nums}
@@ -93,19 +100,20 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
 </head>
 <body>
 <video id="cam" class="mirror" playsinline autoplay muted></video>
+<canvas id="proc" class="mirror" aria-hidden="true"></canvas>
 
 <div id="start">
   <h1>Face Prompter</h1>
-  <p>Front camera e nijer face record korun, script upore uthe jabe. Camera ar mic er permission din.</p>
-  <button class="pill" id="go">Camera chalu korun</button>
+  <p>Record yourself with the front camera while your script scrolls up the screen. Allow camera and microphone access to begin.</p>
+  <button class="pill" id="go">Start camera</button>
   <p class="meta" id="startErr"></p>
 </div>
 
 <div id="prompt" class="paused">
   <div id="roll"></div>
   <div id="guide"></div>
-  <span id="pausedTag">Thamano · tap = chalu</span>
-  <div id="grip" role="slider" aria-label="Prompter position (tene upor-niche korun)"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>Tene sorano</div>
+  <span id="pausedTag">Paused · tap to play</span>
+  <div id="grip" role="slider" aria-label="Prompter position (drag up or down)"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>Drag to move</div>
 </div>
 
 <div id="zoom" aria-label="Camera zoom"></div>
@@ -131,36 +139,43 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
   <div class="grab"></div>
   <h2>Script <button data-close>Done</button></h2>
   <div class="row">
-    <button class="pill" id="pickPdf">PDF upload</button>
+    <button class="pill" id="pickPdf">Upload PDF</button>
     <button class="pill ghost" id="pickTxt">Text file</button>
   </div>
   <input type="file" id="fPdf" accept="application/pdf,.pdf" hidden>
   <input type="file" id="fTxt" accept=".txt,text/plain" hidden>
-  <textarea id="txt" placeholder="PDF upload korun, ba ekhane script paste / type korun…"></textarea>
+  <textarea id="txt" placeholder="Upload a PDF, or paste / type your script here…"></textarea>
   <p class="meta" id="wc"></p>
 </section>
 
 <section class="sheet" id="shSet" aria-label="Settings">
   <div class="grab"></div>
   <h2>Settings <button data-close>Done</button></h2>
+  <div class="lk-title" id="lkT">Colour look (also saved in the video)</div>
+  <div id="looks" role="group" aria-labelledby="lkT">
+    <button data-look="normal"><i style="background:linear-gradient(90deg,#b98e72,#7f8a90)"></i>Normal</button>
+    <button data-look="vivid"><i style="background:linear-gradient(90deg,#e0915f,#4f8fb3)"></i>Vivid</button>
+    <button data-look="warm"><i style="background:linear-gradient(90deg,#f0924a,#9a8a6a)"></i>Vivid Warm</button>
+    <button data-look="cool"><i style="background:linear-gradient(90deg,#c49a8c,#3f8fd0)"></i>Vivid Cool</button>
+  </div>
   <div class="set"><label for="sSpeed">Scroll speed</label><output id="oSpeed"></output><input type="range" id="sSpeed" min="5" max="200" step="1"></div>
   <div class="set"><label for="sFont">Text size</label><output id="oFont"></output><input type="range" id="sFont" min="18" max="80" step="1"></div>
-  <div class="set"><label for="sPt">Prompter position (upor theke)</label><output id="oPt"></output><input type="range" id="sPt" min="0" max="80" step="1"></div>
+  <div class="set"><label for="sPt">Prompter position (from top)</label><output id="oPt"></output><input type="range" id="sPt" min="0" max="80" step="1"></div>
   <div class="set"><label for="sH">Prompter height</label><output id="oH"></output><input type="range" id="sH" min="20" max="80" step="1"></div>
   <div class="set"><label for="sOp">Background darkness</label><output id="oOp"></output><input type="range" id="sOp" min="0" max="95" step="5"></div>
   <div class="set"><label for="sGy">Reading line position</label><output id="oGy"></output><input type="range" id="sGy" min="5" max="60" step="1"></div>
   <div class="tog"><label for="tCount">3-2-1 countdown</label><input type="checkbox" id="tCount"></div>
-  <div class="tog"><label for="tMirTxt">Text mirror (glass prompter er jonno)</label><input type="checkbox" id="tMirTxt"></div>
+  <div class="tog"><label for="tMirTxt">Mirror text (for glass prompters)</label><input type="checkbox" id="tMirTxt"></div>
   <div class="tog"><label for="tLeft">Text left-align</label><input type="checkbox" id="tLeft"></div>
   <div class="tog"><label for="tGuide">Reading line arrow</label><input type="checkbox" id="tGuide"></div>
-  <div class="tog"><label for="selView">Camera view</label><select id="selView"><option value="fit">Full frame (crop chara)</option><option value="fill">Full screen (crop)</option></select></div>
-  <div class="tog"><label for="selAsp">Video shape</label><select id="selAsp"><option value="9:16">9:16 (Shorts/Reels)</option><option value="3:4">3:4 (beshi wide)</option></select></div>
+  <div class="tog"><label for="selView">Camera view</label><select id="selView"><option value="fit">Full frame (no crop)</option><option value="fill">Full screen (crop)</option></select></div>
+  <div class="tog"><label for="selAsp">Video shape</label><select id="selAsp"><option value="9:16">9:16 (Shorts/Reels)</option><option value="3:4">3:4 (wider)</option></select></div>
   <div class="set" id="zFine" hidden><label for="sZoom">Zoom (fine)</label><output id="oZoom"></output><input type="range" id="sZoom" min="1" max="2" step="0.05"></div>
-  <div class="tog"><label for="selQ">Video quality</label><select id="selQ"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (jodi support kore)</option></select></div>
+  <div class="tog"><label for="selQ">Video quality</label><select id="selQ"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (if supported)</option></select></div>
   <div class="tog"><label for="selCam">Camera</label><select id="selCam"><option value="user">Front (selfie)</option><option value="environment">Back</option></select></div>
   <div class="row" style="margin-top:14px">
-    <button class="pill ghost" id="rehearse">Practice (record chara)</button>
-    <button class="pill ghost" id="toTop">Script shuru te</button>
+    <button class="pill ghost" id="rehearse">Practice (no recording)</button>
+    <button class="pill ghost" id="toTop">Back to start</button>
   </div>
 </section>
 
@@ -172,7 +187,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
     <button class="pill" id="save">Save to Photos / Share</button>
     <a class="pill ghost" id="dl" style="display:grid;place-items:center;text-decoration:none">Download</a>
   </div>
-  <div class="row"><button class="pill red" id="retake">Delete &amp; abar record</button></div>
+  <div class="row"><button class="pill red" id="retake">Delete &amp; record again</button></div>
   <p class="meta" id="revMeta"></p>
 </section>
 
@@ -181,7 +196,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user',view:'fill',asp:'9:16',zoom:1,pt:0,ver:2};
+const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user',view:'fill',asp:'9:16',zoom:1,pt:0,look:'normal',ver:2};
 try{const o=JSON.parse(localStorage.getItem('fp.set')||'{}');if((o.ver||1)<2){delete o.view}o.ver=2;Object.assign(S,o)}catch(e){}
 const save=()=>{try{localStorage.setItem('fp.set',JSON.stringify(S))}catch(e){}};
 let script='';try{script=localStorage.getItem('fp.txt')||''}catch(e){}
@@ -205,11 +220,12 @@ function apply(){
   $('oOp').textContent=S.op+'%';$('oGy').textContent=S.gy+'%';$('spdV').textContent=S.speed;$('qSpeed').value=S.speed;$('sSpeed').value=S.speed;
   cam.classList.toggle('mirror',S.cam==='user');
   cam.classList.toggle('fit',S.view==='fit');
+  proc.classList.toggle('mirror',S.cam==='user');proc.classList.toggle('fit',S.view==='fit');
   render();
 }
 function render(){
   const ph=prompt.clientHeight;
-  const paras=script.trim()?script.trim().split(/\n\s*\n/):['Ekhane apnar script dekhabe. Niche baame Script button e tap kore PDF upload korun.'];
+  const paras=script.trim()?script.trim().split(/\n\s*\n/):['Your script will appear here. Tap the Script button at the bottom left to upload a PDF.'];
   roll.innerHTML='';
   roll.style.paddingTop=(ph*S.gy/100)+'px';roll.style.paddingBottom=ph+'px';
   for(const p of paras){const el=document.createElement('p');el.textContent=p.replace(/\s*\n\s*/g,' ');roll.appendChild(el)}
@@ -262,7 +278,7 @@ async function startCam(){
   await openCam(false);
   // iPhone sometimes hands back a sideways (landscape) frame while held upright: ask the other way round once
   if(cam.videoWidth&&portraitNow()&&cam.videoWidth>cam.videoHeight)await openCam(true);
-  apply();setupZoom();
+  apply();setupZoom();updateLook();
 }
 
 /* ---------- zoom (hardware zoom, so it is also in the recorded video) ---------- */
@@ -282,7 +298,7 @@ function setupZoom(){
 async function setZoom(v,quiet){
   const t=vTrack();if(!t)return;
   try{await t.applyConstraints({zoom:v})}
-  catch(e){try{await t.applyConstraints({advanced:[{zoom:v}]})}catch(e2){if(!quiet)toast('Zoom change hoyni');return}}
+  catch(e){try{await t.applyConstraints({advanced:[{zoom:v}]})}catch(e2){if(!quiet)toast('Could not change zoom');return}}
   const real=(t.getSettings&&t.getSettings().zoom)||v;
   S.zoom=real;save();
   for(const b of $('zoom').children)b.classList.toggle('act',Math.abs(+b.dataset.z-real)<.05);
@@ -299,9 +315,9 @@ cam.addEventListener('pointerup',up);cam.addEventListener('pointercancel',up);
 function dist(){const[a,b]=[...pts.values()].map(s=>s.split(',').map(Number));return Math.hypot(a[0]-b[0],a[1]-b[1])||1}
 $('go').onclick=async()=>{
   $('startErr').textContent='';
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('startErr').textContent='Ei browser e camera nei. iPhone e Safari diye https link ta khulun.';return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('startErr').textContent='Camera is not available in this browser. On iPhone, open the https link in Safari.';return}
   try{await startCam();$('start').style.display='none'}
-  catch(e){$('startErr').textContent='Camera chalu hoyni: '+(e.name==='NotAllowedError'?'permission deya hoyni. Settings › Safari › Camera/Microphone › Allow korun.':e.message)}
+  catch(e){$('startErr').textContent='Could not start the camera: '+(e.name==='NotAllowedError'?'permission was denied. Go to Settings › Safari › Camera / Microphone and choose Allow.':e.message)}
 };
 
 /* ---------- recording ---------- */
@@ -320,25 +336,71 @@ async function countdown(){
 }
 /* If the camera frame is not the chosen shape (e.g. sideways 16:9), centre-crop it on a canvas
    so the saved video is always upright 9:16 (or 3:4) and matches the full-screen preview. */
-let cropOn=false,cropCanvas=null;
-function recSource(){
+/* The same canvas also applies the colour look (Normal / Vivid / Vivid Warm / Vivid Cool),
+   so the preview and the saved video look identical. */
+const LOOKS={normal:{s:1,c:1,b:1,t:[1,1,1]},vivid:{s:1.35,c:1.12,b:1.03,t:[1,1,1]},warm:{s:1.3,c:1.1,b:1.03,t:[1.07,1.01,.9]},cool:{s:1.3,c:1.1,b:1.03,t:[.92,1,1.08]}};
+const proc=$('proc');let gl=null,U={},procOn=false,glFailed=false;
+function cropRect(){
   const vw=cam.videoWidth,vh=cam.videoHeight,tr=targetRatio();
-  if(!vw||!vh||Math.abs(vw/vh-tr)<0.03||!HTMLCanvasElement.prototype.captureStream)return stream;
   let sw=vw,sh=vh;if(vw/vh>tr)sw=vh*tr;else sh=vw/tr;
-  const sx=(vw-sw)/2,sy=(vh-sh)/2;
-  const c=cropCanvas=document.createElement('canvas');c.width=Math.round(sw/2)*2;c.height=Math.round(sh/2)*2;
-  const x=c.getContext('2d');cropOn=true;
-  const draw=()=>{if(!cropOn)return;x.drawImage(cam,sx,sy,sw,sh,0,0,c.width,c.height);
-    cam.requestVideoFrameCallback?cam.requestVideoFrameCallback(draw):requestAnimationFrame(draw)};
-  draw();
-  const out=c.captureStream(30);
+  return{vw,vh,sx:(vw-sw)/2,sy:(vh-sh)/2,sw,sh};
+}
+function needCrop(){const vw=cam.videoWidth,vh=cam.videoHeight;return vw&&vh&&Math.abs(vw/vh-targetRatio())>=0.03}
+function glInit(){
+  if(gl)return true;if(glFailed)return false;
+  try{
+    gl=proc.getContext('webgl',{alpha:false,antialias:false,premultipliedAlpha:false});
+    if(!gl)throw 0;
+    const sh=(type,src)=>{const o=gl.createShader(type);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);return o};
+    const p=gl.createProgram();
+    gl.attachShader(p,sh(gl.VERTEX_SHADER,'attribute vec2 a;uniform vec4 r;varying vec2 v;void main(){vec2 q=vec2(r.x+a.x*r.z,r.y+(1.0-a.y)*r.w);v=vec2(q.x,1.0-q.y);gl_Position=vec4(a*2.0-1.0,0.0,1.0);}'));
+    gl.attachShader(p,sh(gl.FRAGMENT_SHADER,'precision mediump float;uniform sampler2D t;uniform float s,c,b;uniform vec3 k;varying vec2 v;void main(){vec3 x=texture2D(t,v).rgb;x=(x-0.5)*c+0.5;x*=b;float l=dot(x,vec3(0.299,0.587,0.114));x=mix(vec3(l),x,s)*k;gl_FragColor=vec4(clamp(x,0.0,1.0),1.0);}'));
+    gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw gl.getProgramInfoLog(p);
+    gl.useProgram(p);
+    const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);
+    const a=gl.getAttribLocation(p,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+    const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+    for(const[k,v]of[[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    for(const n of['r','s','c','b','k'])U[n]=gl.getUniformLocation(p,n);
+    return true;
+  }catch(e){gl=null;glFailed=true;return false}
+}
+function frame(){
+  if(!procOn)return;
+  if(cam.readyState>=2&&cam.videoWidth){
+    const r=cropRect(),w=Math.round(r.sw/2)*2,h=Math.round(r.sh/2)*2;
+    if(proc.width!==w||proc.height!==h){proc.width=w;proc.height=h}
+    gl.viewport(0,0,w,h);
+    try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,cam)}catch(e){}
+    const L=LOOKS[S.look]||LOOKS.normal;
+    gl.uniform4f(U.r,r.sx/r.vw,r.sy/r.vh,r.sw/r.vw,r.sh/r.vh);
+    gl.uniform1f(U.s,L.s);gl.uniform1f(U.c,L.c);gl.uniform1f(U.b,L.b);gl.uniform3f(U.k,L.t[0],L.t[1],L.t[2]);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+  cam.requestVideoFrameCallback?cam.requestVideoFrameCallback(frame):requestAnimationFrame(frame);
+}
+function procStart(){if(procOn)return true;if(!glInit())return false;procOn=true;frame();return true}
+function procStop(){procOn=false}
+function updateLook(){
+  const want=S.look!=='normal'&&!!stream;
+  if(want&&!procStart()){S.look='normal';save();toast('Colour looks are not supported on this device')}
+  if(!want&&!recording)procStop();
+  proc.classList.toggle('on',S.look!=='normal'&&procOn);
+  for(const b of document.querySelectorAll('#looks button'))b.classList.toggle('act',b.dataset.look===S.look);
+}
+function recSource(){
+  if(!HTMLCanvasElement.prototype.captureStream)return stream;
+  if(S.look==='normal'&&!needCrop())return stream;
+  if(!procStart())return stream;
+  const out=proc.captureStream(30);
   stream.getAudioTracks().forEach(t=>out.addTrack(t));
   return out;
 }
 async function startRec(){
-  if(!stream){toast('Age camera chalu korun');return}
+  if(!stream){toast('Start the camera first');return}
   const mime=pickMime();
-  if(mime===null){toast('Ei browser e video record support nei');return}
+  if(mime===null){toast('Video recording is not supported in this browser');return}
   closeSheets();
   document.body.classList.add('live');$('rec').classList.add('on');recording=true;
   await countdown();
@@ -360,7 +422,7 @@ function stopRec(){
   recording=false;pause();clearInterval(tick);$('time').classList.remove('on');
   document.body.classList.remove('live');$('rec').classList.remove('on');
   if(rec&&rec.state!=='inactive')rec.stop();
-  setTimeout(()=>{cropOn=false},300);
+  setTimeout(updateLook,300);
 }
 function finish(){
   recBlob=new Blob(chunks,{type:recMime.split(';')[0]});
@@ -379,7 +441,7 @@ $('save').onclick=async()=>{
   try{
     if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}
   }catch(e){if(e.name==='AbortError')return}
-  $('dl').click();toast('Download hocche — Files app › Downloads e paben');
+  $('dl').click();toast('Downloading — find it in the Files app › Downloads');
 };
 $('retake').onclick=()=>{recBlob=null;if(recUrl)URL.revokeObjectURL(recUrl);recUrl=null;$('play').removeAttribute('src');closeSheets();setPos(0)};
 
@@ -397,7 +459,7 @@ $('bScript').onclick=()=>{$('txt').value=script;wc();openSheet('shScript')};
 $('bSet').onclick=()=>{syncInputs();openSheet('shSet')};
 
 /* ---------- script ---------- */
-function wc(){const n=(script.match(/\S+/g)||[]).length;$('wc').textContent=n?`${n} words · ~${Math.max(1,Math.round(n/140))} min bolte lagbe (140 wpm)`:'Kono script nei'}
+function wc(){const n=(script.match(/\S+/g)||[]).length;$('wc').textContent=n?`${n} words · ~${Math.max(1,Math.round(n/140))} min to read (140 wpm)`:'No script yet'}
 function setScript(t){script=t;try{localStorage.setItem('fp.txt',t)}catch(e){}pos=0;render();wc()}
 $('txt').addEventListener('input',e=>setScript(e.target.value));
 $('pickPdf').onclick=()=>$('fPdf').click();
@@ -405,7 +467,7 @@ $('pickTxt').onclick=()=>$('fTxt').click();
 $('fTxt').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();$('txt').value=t;setScript(t);e.target.value=''};
 function loadPdfJs(){
   if(window.pdfjsLib)return Promise.resolve();
-  return new Promise((ok,bad)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';ok()};s.onerror=()=>bad(new Error('PDF reader load hoyni (internet check korun)'));document.head.appendChild(s)});
+  return new Promise((ok,bad)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';ok()};s.onerror=()=>bad(new Error('PDF reader failed to load (check your internet connection)'));document.head.appendChild(s)});
 }
 function tidy(lines){
   // merge wrapped lines into paragraphs; blank line = new paragraph
@@ -420,7 +482,7 @@ function tidy(lines){
 $('fPdf').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;e.target.value='';
   try{
-    toast('PDF porchi…',60000);
+    toast('Reading PDF…',60000);
     await loadPdfJs();
     const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
     const lines=[];
@@ -437,9 +499,9 @@ $('fPdf').onchange=async e=>{
       if(line)lines.push(line);lines.push('');
     }
     const t=tidy(lines);
-    if(!t.trim()){toast('Ei PDF e text paoa jayni (scan kora image PDF hote pare). Text copy kore paste korun.',5000);return}
-    $('txt').value=t;setScript(t);toast(`${pdf.numPages} page load holo`);
-  }catch(err){toast('PDF khola jayni: '+err.message,5000)}
+    if(!t.trim()){toast('No text found in this PDF (it may be a scanned image). Copy the text and paste it instead.',5000);return}
+    $('txt').value=t;setScript(t);toast(`${pdf.numPages} pages loaded`);
+  }catch(err){toast('Could not open the PDF: '+err.message,5000)}
 };
 
 /* ---------- settings ---------- */
@@ -451,6 +513,7 @@ function syncInputs(){
   $('selQ').value=S.q;$('selCam').value=S.cam;$('selView').value=S.view;$('selAsp').value=S.asp;
 }
 $('selView').onchange=e=>{S.view=e.target.value;save();apply()};
+document.querySelectorAll('#looks button').forEach(b=>b.onclick=()=>{S.look=b.dataset.look;save();updateLook()});
 $('selAsp').onchange=async e=>{S.asp=e.target.value;save();if(stream)await startCam().catch(err=>toast(err.message))};
 for(const[id,k]of binds)$(id).addEventListener('input',e=>{S[k]=+e.target.value;save();apply()});
 [['tCount','count'],['tMirTxt','mirTxt'],['tLeft','left'],['tGuide','guide']].forEach(([id,k])=>$(id).onchange=e=>{S[k]=e.target.checked;save();apply()});
@@ -461,7 +524,7 @@ $('toTop').onclick=()=>{pause();setPos(0);closeSheets()};
 
 addEventListener('resize',()=>render());
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&recording)stopRec()});
-syncInputs();apply();wc();
+syncInputs();apply();wc();updateLook();
 }
 </script>
 </body>
