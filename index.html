@@ -36,7 +36,12 @@ body.live #zoom{bottom:calc(190px + env(safe-area-inset-bottom))}
 .pill{min-height:50px;padding:0 26px;border-radius:999px;background:#fff;color:#000;font-weight:700;font-size:17px}
 .pill.ghost{background:rgba(255,255,255,.14);color:#fff}
 .pill.red{background:var(--red);color:#fff}
-#prompt{position:fixed;left:0;right:0;top:0;height:calc(var(--ph,42) * 1vh);background:linear-gradient(rgba(0,0,0,var(--op,.6)),rgba(0,0,0,var(--op,.6)) 85%,rgba(0,0,0,0));overflow:hidden;z-index:5;touch-action:none;padding-top:env(safe-area-inset-top)}
+#prompt{position:fixed;left:0;right:0;top:calc(var(--pt,0) * 1vh);height:calc(var(--ph,42) * 1vh);background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,var(--op,.6)) 8%,rgba(0,0,0,var(--op,.6)) 88%,rgba(0,0,0,0));overflow:hidden;z-index:5;touch-action:none}
+#prompt.attop{padding-top:env(safe-area-inset-top);background:linear-gradient(rgba(0,0,0,var(--op,.6)),rgba(0,0,0,var(--op,.6)) 88%,rgba(0,0,0,0))}
+#grip{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);height:40px;padding:0 16px;border-radius:999px;background:rgba(255,255,255,.22);display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;z-index:2;touch-action:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#grip svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+body.live #grip{display:none}
+#prompt.moving{outline:2px dashed #ffd60a;outline-offset:-2px}
 #roll{will-change:transform;padding:0 max(18px,env(safe-area-inset-left)) 0 max(18px,env(safe-area-inset-right));font-size:calc(var(--fs,34) * 1px);line-height:1.32;font-weight:700;text-align:var(--al,center);white-space:pre-wrap;word-wrap:break-word;text-shadow:0 2px 6px rgba(0,0,0,.6)}
 #roll.flip{transform-origin:center}
 #roll p{margin:0 0 .6em}
@@ -44,7 +49,7 @@ body.live #zoom{bottom:calc(190px + env(safe-area-inset-bottom))}
 #guide:before,#guide:after{content:"";position:absolute;top:-9px;border:9px solid transparent}
 #guide:before{left:2px;border-left-color:var(--red)}
 #guide:after{right:2px;border-right-color:var(--red)}
-#pausedTag{position:absolute;right:12px;bottom:14px;font-size:13px;background:rgba(255,255,255,.18);padding:4px 10px;border-radius:999px;display:none}
+#pausedTag{position:absolute;right:10px;bottom:52px;font-size:13px;background:rgba(255,255,255,.18);padding:4px 10px;border-radius:999px;display:none}
 #prompt.paused #pausedTag{display:block}
 #bar{position:fixed;left:0;right:0;bottom:0;z-index:10;padding:14px max(16px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.55))}
 .side{display:flex;gap:10px;align-items:center}.side.r{justify-content:flex-end}
@@ -98,6 +103,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
   <div id="roll"></div>
   <div id="guide"></div>
   <span id="pausedTag">Thamano · tap = chalu</span>
+  <div id="grip" role="slider" aria-label="Prompter position (tene upor-niche korun)"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>Tene sorano</div>
 </div>
 
 <div id="zoom" aria-label="Camera zoom"></div>
@@ -137,6 +143,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
   <h2>Settings <button data-close>Done</button></h2>
   <div class="set"><label for="sSpeed">Scroll speed</label><output id="oSpeed"></output><input type="range" id="sSpeed" min="5" max="200" step="1"></div>
   <div class="set"><label for="sFont">Text size</label><output id="oFont"></output><input type="range" id="sFont" min="18" max="80" step="1"></div>
+  <div class="set"><label for="sPt">Prompter position (upor theke)</label><output id="oPt"></output><input type="range" id="sPt" min="0" max="80" step="1"></div>
   <div class="set"><label for="sH">Prompter height</label><output id="oH"></output><input type="range" id="sH" min="20" max="80" step="1"></div>
   <div class="set"><label for="sOp">Background darkness</label><output id="oOp"></output><input type="range" id="sOp" min="0" max="95" step="5"></div>
   <div class="set"><label for="sGy">Reading line position</label><output id="oGy"></output><input type="range" id="sGy" min="5" max="60" step="1"></div>
@@ -172,8 +179,8 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user',view:'fit',asp:'9:16',zoom:1};
-try{Object.assign(S,JSON.parse(localStorage.getItem('fp.set')||'{}'))}catch(e){}
+const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user',view:'fill',asp:'9:16',zoom:1,pt:0,ver:2};
+try{const o=JSON.parse(localStorage.getItem('fp.set')||'{}');if((o.ver||1)<2){delete o.view}o.ver=2;Object.assign(S,o)}catch(e){}
 const save=()=>{try{localStorage.setItem('fp.set',JSON.stringify(S))}catch(e){}};
 let script='';try{script=localStorage.getItem('fp.txt')||''}catch(e){}
 
@@ -188,6 +195,9 @@ function apply(){
   root.style.setProperty('--fs',S.font);root.style.setProperty('--ph',S.h);
   root.style.setProperty('--op',S.op/100);root.style.setProperty('--gy',S.gy+'%');
   root.style.setProperty('--al',S.left?'left':'center');
+  S.pt=Math.max(0,Math.min(S.pt||0,100-S.h));
+  root.style.setProperty('--pt',S.pt);prompt.classList.toggle('attop',S.pt<1);
+  $('oPt').textContent=S.pt+'%';$('sPt').max=100-S.h;
   $('guide').style.display=S.guide?'':'none';
   $('oSpeed').textContent=S.speed;$('oFont').textContent=S.font+'px';$('oH').textContent=S.h+'%';
   $('oOp').textContent=S.op+'%';$('oGy').textContent=S.gy+'%';$('spdV').textContent=S.speed;
@@ -222,20 +232,34 @@ prompt.addEventListener('pointermove',e=>{if(dy===null)return;const d=dy-e.clien
 prompt.addEventListener('pointerup',()=>{if(!moved){running?pause():play()}dy=null});
 prompt.addEventListener('pointercancel',()=>{dy=null});
 
+/* drag the grip to move the whole prompter up/down (e.g. to sit level with your face) */
+const grip=$('grip');let gy0=null,pt0=0;
+grip.addEventListener('pointerdown',e=>{e.stopPropagation();gy0=e.clientY;pt0=S.pt;grip.setPointerCapture(e.pointerId);prompt.classList.add('moving')});
+grip.addEventListener('pointermove',e=>{if(gy0===null)return;e.stopPropagation();S.pt=Math.round(pt0+(e.clientY-gy0)/innerHeight*100);apply()});
+const gEnd=e=>{if(gy0===null)return;e.stopPropagation();gy0=null;prompt.classList.remove('moving');save()};
+grip.addEventListener('pointerup',gEnd);grip.addEventListener('pointercancel',gEnd);
+
 /* ---------- camera ---------- */
-async function startCam(){
+function portraitNow(){return innerHeight>innerWidth}
+function targetRatio(){const r=S.asp==='3:4'?3/4:9/16;return portraitNow()?r:1/r}
+async function openCam(swap){
   if(stream)stream.getTracks().forEach(t=>t.stop());
   const q=+S.q,long=q===720?1280:q===1080?1920:3840;
   const short=S.asp==='3:4'?Math.round(long*3/4):Math.round(long*9/16);
-  const portrait=innerHeight>innerWidth;
-  const video={facingMode:S.cam,width:{ideal:portrait?short:long},height:{ideal:portrait?long:short},aspectRatio:{ideal:portrait?short/long:long/short},frameRate:{ideal:30}};
+  const tall=portraitNow()!==!!swap;
+  const video={facingMode:S.cam,width:{ideal:tall?short:long},height:{ideal:tall?long:short},frameRate:{ideal:30}};
   try{
     stream=await navigator.mediaDevices.getUserMedia({video,audio:{echoCancellation:true,noiseSuppression:true}});
   }catch(e){
-    try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:S.cam},audio:true})}
-    catch(e2){throw e2}
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:S.cam},audio:true});
   }
   cam.srcObject=stream;await cam.play().catch(()=>{});
+  if(!cam.videoWidth)await new Promise(r=>{cam.onloadedmetadata=r;setTimeout(r,1500)});
+}
+async function startCam(){
+  await openCam(false);
+  // iPhone sometimes hands back a sideways (landscape) frame while held upright: ask the other way round once
+  if(cam.videoWidth&&portraitNow()&&cam.videoWidth>cam.videoHeight)await openCam(true);
   apply();setupZoom();
 }
 
@@ -292,6 +316,23 @@ async function countdown(){
   for(let i=3;i>0;i--){c.textContent=i;await new Promise(r=>setTimeout(r,850))}
   c.classList.remove('on');counting=false;
 }
+/* If the camera frame is not the chosen shape (e.g. sideways 16:9), centre-crop it on a canvas
+   so the saved video is always upright 9:16 (or 3:4) and matches the full-screen preview. */
+let cropOn=false,cropCanvas=null;
+function recSource(){
+  const vw=cam.videoWidth,vh=cam.videoHeight,tr=targetRatio();
+  if(!vw||!vh||Math.abs(vw/vh-tr)<0.03||!HTMLCanvasElement.prototype.captureStream)return stream;
+  let sw=vw,sh=vh;if(vw/vh>tr)sw=vh*tr;else sh=vw/tr;
+  const sx=(vw-sw)/2,sy=(vh-sh)/2;
+  const c=cropCanvas=document.createElement('canvas');c.width=Math.round(sw/2)*2;c.height=Math.round(sh/2)*2;
+  const x=c.getContext('2d');cropOn=true;
+  const draw=()=>{if(!cropOn)return;x.drawImage(cam,sx,sy,sw,sh,0,0,c.width,c.height);
+    cam.requestVideoFrameCallback?cam.requestVideoFrameCallback(draw):requestAnimationFrame(draw)};
+  draw();
+  const out=c.captureStream(30);
+  stream.getAudioTracks().forEach(t=>out.addTrack(t));
+  return out;
+}
 async function startRec(){
   if(!stream){toast('Age camera chalu korun');return}
   const mime=pickMime();
@@ -303,7 +344,8 @@ async function startRec(){
   chunks=[];
   const q=+S.q,opts={videoBitsPerSecond:q>=2160?20e6:q>=1080?10e6:5e6,audioBitsPerSecond:128000};
   if(mime)opts.mimeType=mime;
-  try{rec=new MediaRecorder(stream,opts)}catch(e){rec=new MediaRecorder(stream)}
+  const src=recSource();
+  try{rec=new MediaRecorder(src,opts)}catch(e){rec=new MediaRecorder(src)}
   recMime=rec.mimeType||mime||'video/mp4';
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=finish;
@@ -316,6 +358,7 @@ function stopRec(){
   recording=false;pause();clearInterval(tick);$('time').classList.remove('on');
   document.body.classList.remove('live');$('rec').classList.remove('on');
   if(rec&&rec.state!=='inactive')rec.stop();
+  setTimeout(()=>{cropOn=false},300);
 }
 function finish(){
   recBlob=new Blob(chunks,{type:recMime.split(';')[0]});
@@ -396,7 +439,7 @@ $('fPdf').onchange=async e=>{
 };
 
 /* ---------- settings ---------- */
-const binds=[['sSpeed','speed'],['sFont','font'],['sH','h'],['sOp','op'],['sGy','gy']];
+const binds=[['sPt','pt'],['sSpeed','speed'],['sFont','font'],['sH','h'],['sOp','op'],['sGy','gy']];
 function syncInputs(){
   for(const[id,k]of binds)$(id).value=S[k];
   $('tCount').checked=S.count;$('tMirTxt').checked=S.mirTxt;$('tLeft').checked=S.left;$('tGuide').checked=S.guide;
