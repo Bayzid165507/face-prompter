@@ -29,7 +29,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-with
 #zoom.on{display:flex}
 #zoom button{min-width:44px;height:44px;border-radius:999px;font-size:14px;font-weight:700;padding:0 8px;font-variant-numeric:tabular-nums}
 #zoom button.act{background:rgba(255,255,255,.2);color:#ffd60a}
-body.live #zoom{bottom:calc(190px + env(safe-area-inset-bottom))}
+body.live #zoom{display:none}
 #start{position:fixed;inset:0;display:grid;place-content:center;gap:18px;text-align:center;padding:24px;background:radial-gradient(circle at 50% 30%,#2a2a2e,#000 70%);z-index:30}
 #start h1{font-size:34px;line-height:1.05;margin:0;font-weight:800}
 #start p{margin:0;color:var(--mut);max-width:30ch;justify-self:center}
@@ -61,8 +61,10 @@ body.live #grip{display:none}
 #rec.on i{width:30px;height:30px;border-radius:7px}
 #time{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));z-index:10;background:var(--red);padding:3px 12px;border-radius:8px;font-variant-numeric:tabular-nums;font-weight:700;display:none}
 #time.on{display:block}
-#spd{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));z-index:10;font-size:14px;color:var(--mut);display:none}
-body.live #spd{display:block}
+#spd{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(172px + env(safe-area-inset-bottom));z-index:11;width:min(340px,88vw);display:flex;align-items:center;gap:10px;padding:4px 14px;border-radius:999px;background:rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;font-weight:600}
+#spd input{flex:1;accent-color:#ffd60a;height:36px}
+#spd b{min-width:2.4em;text-align:right;font-variant-numeric:tabular-nums;color:#ffd60a;font-size:15px}
+body.live #spd{bottom:calc(150px + env(safe-area-inset-bottom))}
 body.live .hide-live{visibility:hidden}
 #count{position:fixed;inset:0;display:none;place-items:center;font-size:140px;font-weight:800;z-index:20;text-shadow:0 4px 30px rgba(0,0,0,.6);pointer-events:none}
 #count.on{display:grid}
@@ -107,7 +109,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
 </div>
 
 <div id="zoom" aria-label="Camera zoom"></div>
-<div id="spd">Speed <b id="spdV"></b></div>
+<div id="spd"><label for="qSpeed">Speed</label><span aria-hidden="true">🐢</span><input type="range" id="qSpeed" min="5" max="200" step="1" aria-label="Text speed"><span aria-hidden="true">🐇</span><b id="spdV"></b></div>
 <div id="time">00:00</div>
 <div id="count"></div>
 
@@ -200,7 +202,7 @@ function apply(){
   $('oPt').textContent=S.pt+'%';$('sPt').max=100-S.h;
   $('guide').style.display=S.guide?'':'none';
   $('oSpeed').textContent=S.speed;$('oFont').textContent=S.font+'px';$('oH').textContent=S.h+'%';
-  $('oOp').textContent=S.op+'%';$('oGy').textContent=S.gy+'%';$('spdV').textContent=S.speed;
+  $('oOp').textContent=S.op+'%';$('oGy').textContent=S.gy+'%';$('spdV').textContent=S.speed;$('qSpeed').value=S.speed;$('sSpeed').value=S.speed;
   cam.classList.toggle('mirror',S.cam==='user');
   cam.classList.toggle('fit',S.view==='fit');
   render();
@@ -381,8 +383,10 @@ $('save').onclick=async()=>{
 };
 $('retake').onclick=()=>{recBlob=null;if(recUrl)URL.revokeObjectURL(recUrl);recUrl=null;$('play').removeAttribute('src');closeSheets();setPos(0)};
 
-$('faster').onclick=()=>{S.speed=Math.min(200,S.speed+5);save();apply()};
-$('slower').onclick=()=>{S.speed=Math.max(5,S.speed-5);save();apply()};
+function setSpeed(v){S.speed=Math.min(200,Math.max(5,Math.round(v)));$('spdV').textContent=S.speed;$('qSpeed').value=S.speed;$('sSpeed').value=S.speed;$('oSpeed').textContent=S.speed;save()}
+$('faster').onclick=()=>setSpeed(S.speed+5);
+$('slower').onclick=()=>setSpeed(S.speed-5);
+$('qSpeed').addEventListener('input',e=>setSpeed(+e.target.value));
 
 /* ---------- sheets ---------- */
 function openSheet(id){closeSheets();$(id).classList.add('on');$('scrim').classList.add('on')}
@@ -439,7 +443,8 @@ $('fPdf').onchange=async e=>{
 };
 
 /* ---------- settings ---------- */
-const binds=[['sPt','pt'],['sSpeed','speed'],['sFont','font'],['sH','h'],['sOp','op'],['sGy','gy']];
+$('sSpeed').addEventListener('input',e=>setSpeed(+e.target.value));
+const binds=[['sPt','pt'],['sFont','font'],['sH','h'],['sOp','op'],['sGy','gy']];
 function syncInputs(){
   for(const[id,k]of binds)$(id).value=S[k];
   $('tCount').checked=S.count;$('tMirTxt').checked=S.mirTxt;$('tLeft').checked=S.left;$('tGuide').checked=S.guide;
