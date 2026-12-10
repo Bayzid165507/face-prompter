@@ -438,7 +438,9 @@ async function startRec(){
   const src=recSource();
   /* bitrate sized to the real output picture, so a 5-10 minute take stays small enough for the phone's memory */
   const px=src===stream?((cam.videoWidth*cam.videoHeight)||1280*720):proc.width*proc.height;
-  const opts={videoBitsPerSecond:Math.round(Math.min(8e6,Math.max(1.5e6,px*30*0.14))),audioBitsPerSecond:128000};
+  /* about 5 Mbps at 1080×1920: sharp for Shorts/Reels/YouTube, and a 10-minute take stays near 375 MB,
+     which Safari can hold and save without running out of memory */
+  const opts={videoBitsPerSecond:Math.round(Math.min(5e6,Math.max(1.5e6,px*30*0.08))),audioBitsPerSecond:128000};
   if(mime)opts.mimeType=mime;
   try{rec=new MediaRecorder(src,opts)}catch(e){rec=new MediaRecorder(src)}
   recMime=rec.mimeType||mime||'video/mp4';
