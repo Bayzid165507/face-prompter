@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" id="vp" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -526,6 +526,11 @@ $('toTop').onclick=()=>{pause();setPos(0);closeSheets()};
 addEventListener('resize',()=>render());
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&recording)stopRec()});
 syncInputs();apply();wc();updateLook();
+/* if the page is already zoomed in (edges cut off), snap it back to normal size */
+const VP='width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no';
+function unzoom(){const v=window.visualViewport;if(!v||v.scale<=1.01)return;const m=$('vp');m.setAttribute('content',VP.replace('initial-scale=1','initial-scale=0.99'));setTimeout(()=>{m.setAttribute('content',VP);scrollTo(0,0)},60)}
+if(window.visualViewport){visualViewport.addEventListener('resize',()=>setTimeout(unzoom,250))}
+addEventListener('pageshow',unzoom);document.addEventListener('touchend',()=>setTimeout(unzoom,400));setTimeout(unzoom,300);
 /* stop the whole page zooming when the screen is tapped twice or pinched (iPhone Safari ignores user-scalable=no) */
 for(const ev of ['gesturestart','gesturechange','gestureend'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
 document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
