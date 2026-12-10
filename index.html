@@ -19,7 +19,8 @@
    LAYOUT: prompter at top (near lens), controls in a bottom bar, sheets slide up for script/settings. */
 :root{--red:#ff3b30;--glass:rgba(0,0,0,.55);--ink:#fff;--mut:rgba(255,255,255,.65);color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Segoe UI,Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Segoe UI,Roboto,sans-serif;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;-webkit-text-size-adjust:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+textarea{-webkit-user-select:text;user-select:text}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-within{outline:2px solid #0a84ff;outline-offset:2px}
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#111}
@@ -309,7 +310,7 @@ $('sZoom').addEventListener('input',e=>setZoom(+e.target.value,true));
 const pts=new Map();let pinch0=0,zoom0=1;
 cam.style.touchAction='none';
 cam.addEventListener('pointerdown',e=>{pts.set(e.pointerId,e.clientX+','+e.clientY);if(pts.size===2){pinch0=dist();zoom0=S.zoom||1}});
-cam.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e.clientX+','+e.clientY);if(pts.size===2&&pinch0&&zMax>zMin){setZoom(Math.min(zMax,Math.max(zMin,zoom0*dist()/pinch0)),true)}});
+cam.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e.clientX+','+e.clientY);if(pts.size===2&&pinch0&&zMax>zMin&&!recording){setZoom(Math.min(zMax,Math.max(zMin,zoom0*dist()/pinch0)),true)}});
 const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch0=0};
 cam.addEventListener('pointerup',up);cam.addEventListener('pointercancel',up);
 function dist(){const[a,b]=[...pts.values()].map(s=>s.split(',').map(Number));return Math.hypot(a[0]-b[0],a[1]-b[1])||1}
@@ -525,6 +526,12 @@ $('toTop').onclick=()=>{pause();setPos(0);closeSheets()};
 addEventListener('resize',()=>render());
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&recording)stopRec()});
 syncInputs();apply();wc();updateLook();
+/* stop the whole page zooming when the screen is tapped twice or pinched (iPhone Safari ignores user-scalable=no) */
+for(const ev of ['gesturestart','gesturechange','gestureend'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+let lastTouch=0;
+document.addEventListener('touchend',e=>{const now=Date.now();if(now-lastTouch<350&&!e.target.closest('button,a,input,textarea,select,video#play'))e.preventDefault();lastTouch=now},{passive:false});
+document.addEventListener('touchmove',e=>{if(e.touches.length>1&&!e.target.closest('#cam'))e.preventDefault()},{passive:false});
 }
 </script>
 </body>
