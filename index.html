@@ -32,6 +32,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-with
 #looks button{min-height:64px;border-radius:12px;background:#2c2c2e;font-size:14px;font-weight:600;display:grid;place-items:center;gap:4px;padding:8px 4px;border:2px solid transparent}
 #looks button i{width:28px;height:14px;border-radius:7px;display:block}
 #looks button.act{border-color:#ffd60a}
+#looks.off{opacity:.35;pointer-events:none}
+.hint{color:var(--mut);font-size:13px;margin:-4px 0 0;padding-bottom:10px;border-bottom:1px solid #2c2c2e}
 .lk-title{font-size:16px;padding-top:12px}
 #zoom{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));z-index:11;display:none;gap:6px;padding:4px;border-radius:999px;background:rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #zoom.on{display:flex}
@@ -172,6 +174,8 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
   <div class="tog"><label for="selView">Camera view</label><select id="selView"><option value="fit">Full frame (no crop)</option><option value="fill">Full screen (crop)</option></select></div>
   <div class="tog"><label for="selAsp">Video shape</label><select id="selAsp"><option value="9:16">9:16 (Shorts/Reels)</option><option value="3:4">3:4 (wider)</option></select></div>
   <div class="set" id="zFine" hidden><label for="sZoom">Zoom (fine)</label><output id="oZoom"></output><input type="range" id="sZoom" min="1" max="2" step="0.05"></div>
+  <div class="tog"><label for="selRm">Recording mode</label><select id="selRm"><option value="auto">Auto (crop + colour look)</option><option value="direct">Direct camera (long videos)</option></select></div>
+  <p class="hint">Direct camera records straight from the camera with no colour look. Use it if a long video ever freezes.</p>
   <div class="tog"><label for="selQ">Video quality</label><select id="selQ"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (if supported)</option></select></div>
   <div class="tog"><label for="selCam">Camera</label><select id="selCam"><option value="user">Front (selfie)</option><option value="environment">Back</option></select></div>
   <p class="meta" id="dbg"></p>
@@ -198,7 +202,7 @@ select{background:#2c2c2e;color:#fff;border:0;border-radius:8px;font-size:16px;p
 <script>
 {
 const $=id=>document.getElementById(id);
-const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user',view:'fill',asp:'9:16',zoom:1,pt:0,look:'normal',ver:2};
+const S={speed:45,font:34,h:42,op:60,gy:22,count:true,mirTxt:false,left:false,guide:true,q:'1080',cam:'user',view:'fill',asp:'9:16',zoom:1,pt:0,look:'normal',rmode:'auto',ver:2};
 try{const o=JSON.parse(localStorage.getItem('fp.set')||'{}');if((o.ver||1)<2){delete o.view}o.ver=2;Object.assign(S,o)}catch(e){}
 const save=()=>{try{localStorage.setItem('fp.set',JSON.stringify(S))}catch(e){}};
 let script='';try{script=localStorage.getItem('fp.txt')||''}catch(e){}
@@ -262,12 +266,20 @@ grip.addEventListener('pointerup',gEnd);grip.addEventListener('pointercancel',gE
 /* ---------- camera ---------- */
 function portraitNow(){return innerHeight>innerWidth}
 function targetRatio(){const r=S.asp==='3:4'?3/4:9/16;return portraitNow()?r:1/r}
-async function openCam(swap){
-  if(stream)stream.getTracks().forEach(t=>t.stop());
+function camVariants(){
   const q=+S.q,long=q===720?1280:q===1080?1920:3840;
   const short=S.asp==='3:4'?Math.round(long*3/4):Math.round(long*9/16);
-  const tall=portraitNow()!==!!swap;
-  const video={facingMode:S.cam,width:{ideal:tall?short:long},height:{ideal:tall?long:short},frameRate:{ideal:30}};
+  const p=portraitNow(),w=p?short:long,h=p?long:short;
+  return[
+    {width:{ideal:w},height:{ideal:h}},
+    {width:{ideal:h},height:{ideal:w}},
+    {aspectRatio:{ideal:w/h}},
+    {}
+  ];
+}
+async function openCam(v){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  const video=Object.assign({facingMode:S.cam,frameRate:{ideal:30}},v);
   try{
     stream=await navigator.mediaDevices.getUserMedia({video,audio:{echoCancellation:true,noiseSuppression:true}});
   }catch(e){
@@ -276,10 +288,16 @@ async function openCam(swap){
   cam.srcObject=stream;await cam.play().catch(()=>{});
   if(!cam.videoWidth)await new Promise(r=>{cam.onloadedmetadata=r;setTimeout(r,1500)});
 }
+function upright(){return cam.videoWidth&&(portraitNow()===(cam.videoHeight>cam.videoWidth))}
 async function startCam(){
-  await openCam(false);
-  // iPhone sometimes hands back a sideways (landscape) frame while held upright: ask the other way round once
-  if(cam.videoWidth&&portraitNow()&&cam.videoWidth>cam.videoHeight)await openCam(true);
+  /* Find camera settings that give an upright picture, so recording can go straight from the camera
+     (the most reliable path for long takes) instead of through the crop/colour canvas. */
+  const vs=camVariants();
+  for(let i=0;i<vs.length;i++){
+    await openCam(vs[i]);
+    if(upright())break;
+    if(i===vs.length-1)await openCam(vs[0]); // none upright: take the sharpest and crop it on the canvas
+  }
   apply();setupZoom();updateLook();
 }
 
@@ -375,7 +393,7 @@ function frame(){
     if(proc.width!==w||proc.height!==h){proc.width=w;proc.height=h}
     gl.viewport(0,0,w,h);
     try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,cam)}catch(e){}
-    const L=LOOKS[S.look]||LOOKS.normal;
+    const L=LOOKS[effLook()]||LOOKS.normal;
     gl.uniform4f(U.r,r.sx/r.vw,r.sy/r.vh,r.sw/r.vw,r.sh/r.vh);
     gl.uniform1f(U.s,L.s);gl.uniform1f(U.c,L.c);gl.uniform1f(U.b,L.b);gl.uniform3f(U.k,L.t[0],L.t[1],L.t[2]);
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -386,17 +404,22 @@ function frame(){
 let procTimer=0;
 function procStart(){if(procOn)return true;if(!glInit())return false;procOn=true;frame();procTimer=setInterval(frame,1000/30);return true}
 function procStop(){procOn=false;clearInterval(procTimer)}
+let recViaCanvas=false;
+function effLook(){return S.rmode==='direct'?'normal':S.look}
 function updateLook(){
-  const want=S.look!=='normal'&&!!stream;
+  const want=effLook()!=='normal'&&!!stream;
   if(want&&!procStart()){S.look='normal';save();toast('Colour looks are not supported on this device')}
-  if(!want&&!recording)procStop();
-  proc.classList.toggle('on',S.look!=='normal'&&procOn);
+  if(!want&&!recViaCanvas)procStop();
+  /* while recording through the canvas, the canvas itself is the preview: iPhone keeps a visible canvas updating */
+  proc.classList.toggle('on',(want||recViaCanvas)&&procOn);
   for(const b of document.querySelectorAll('#looks button'))b.classList.toggle('act',b.dataset.look===S.look);
+  $('looks').classList.toggle('off',S.rmode==='direct');
 }
 function recSource(){
-  if(!HTMLCanvasElement.prototype.captureStream)return stream;
-  if(S.look==='normal'&&!needCrop())return stream;
+  if(S.rmode==='direct'||!HTMLCanvasElement.prototype.captureStream)return stream;
+  if(effLook()==='normal'&&!needCrop())return stream;
   if(!procStart())return stream;
+  recViaCanvas=true;updateLook();
   const out=proc.captureStream(30);
   stream.getAudioTracks().forEach(t=>out.addTrack(t));
   return out;
@@ -419,12 +442,17 @@ async function startRec(){
   recMime=rec.mimeType||mime||'video/mp4';
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=finish;
-  rec.start(1000);
+  /* iPhone (MP4): record in one piece. Recording in 1-second slices makes a fragmented MP4 whose picture
+     can stop in players while the sound goes on. */
+  if(recMime.includes('mp4'))rec.start();else rec.start(1000);
   t0=Date.now();$('time').textContent='00:00';$('time').classList.add('on');
+  let lastCT=-1,lastMove=Date.now();
   tick=setInterval(()=>{
     $('time').textContent=fmt((Date.now()-t0)/1000);
-    /* watchdog: if iPhone pauses the camera picture (e.g. Low Power Mode), start it again */
+    /* watchdog: if iPhone pauses or stalls the camera picture, start it again */
     if(cam.paused&&stream)cam.play().catch(()=>{});
+    if(cam.currentTime!==lastCT){lastCT=cam.currentTime;lastMove=Date.now()}
+    else if(Date.now()-lastMove>1500&&stream){lastMove=Date.now();cam.srcObject=stream;cam.play().catch(()=>{})}
     const vt=vTrack();if(vt&&vt.readyState==='ended')toast('Camera stopped. Tap stop to save what was recorded.',4000);
   },250);
   play();
@@ -433,7 +461,7 @@ function stopRec(){
   recording=false;pause();clearInterval(tick);$('time').classList.remove('on');
   document.body.classList.remove('live');$('rec').classList.remove('on');
   if(rec&&rec.state!=='inactive')rec.stop();
-  setTimeout(updateLook,300);
+  setTimeout(()=>{recViaCanvas=false;updateLook()},300);
 }
 function finish(){
   recBlob=new Blob(chunks,{type:recMime.split(';')[0]});
@@ -521,9 +549,10 @@ const binds=[['sPt','pt'],['sFont','font'],['sH','h'],['sOp','op'],['sGy','gy']]
 function syncInputs(){
   for(const[id,k]of binds)$(id).value=S[k];
   $('tCount').checked=S.count;$('tMirTxt').checked=S.mirTxt;$('tLeft').checked=S.left;$('tGuide').checked=S.guide;
-  $('selQ').value=S.q;$('selCam').value=S.cam;$('selView').value=S.view;$('selAsp').value=S.asp;
+  $('selQ').value=S.q;$('selCam').value=S.cam;$('selView').value=S.view;$('selAsp').value=S.asp;$('selRm').value=S.rmode;
 }
 $('selView').onchange=e=>{S.view=e.target.value;save();apply()};
+$('selRm').onchange=e=>{S.rmode=e.target.value;save();updateLook()};
 document.querySelectorAll('#looks button').forEach(b=>b.onclick=()=>{S.look=b.dataset.look;save();updateLook()});
 $('selAsp').onchange=async e=>{S.asp=e.target.value;save();if(stream)await startCam().catch(err=>toast(err.message))};
 for(const[id,k]of binds)$(id).addEventListener('input',e=>{S[k]=+e.target.value;save();apply()});
