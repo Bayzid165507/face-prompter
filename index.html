@@ -380,10 +380,12 @@ function frame(){
     gl.uniform1f(U.s,L.s);gl.uniform1f(U.c,L.c);gl.uniform1f(U.b,L.b);gl.uniform3f(U.k,L.t[0],L.t[1],L.t[2]);
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
-  cam.requestVideoFrameCallback?cam.requestVideoFrameCallback(frame):requestAnimationFrame(frame);
 }
-function procStart(){if(procOn)return true;if(!glInit())return false;procOn=true;frame();return true}
-function procStop(){procOn=false}
+/* A steady 30 fps timer drives the canvas. Video-frame callbacks can stop firing on iPhone after a while,
+   which froze the picture in long recordings while the sound kept going. */
+let procTimer=0;
+function procStart(){if(procOn)return true;if(!glInit())return false;procOn=true;frame();procTimer=setInterval(frame,1000/30);return true}
+function procStop(){procOn=false;clearInterval(procTimer)}
 function updateLook(){
   const want=S.look!=='normal'&&!!stream;
   if(want&&!procStart()){S.look='normal';save();toast('Colour looks are not supported on this device')}
@@ -408,16 +410,23 @@ async function startRec(){
   await countdown();
   if(!recording)return;
   chunks=[];
-  const q=+S.q,opts={videoBitsPerSecond:q>=2160?20e6:q>=1080?10e6:5e6,audioBitsPerSecond:128000};
-  if(mime)opts.mimeType=mime;
   const src=recSource();
+  /* bitrate sized to the real output picture, so a 5-10 minute take stays small enough for the phone's memory */
+  const px=src===stream?((cam.videoWidth*cam.videoHeight)||1280*720):proc.width*proc.height;
+  const opts={videoBitsPerSecond:Math.round(Math.min(8e6,Math.max(1.5e6,px*30*0.14))),audioBitsPerSecond:128000};
+  if(mime)opts.mimeType=mime;
   try{rec=new MediaRecorder(src,opts)}catch(e){rec=new MediaRecorder(src)}
   recMime=rec.mimeType||mime||'video/mp4';
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=finish;
   rec.start(1000);
   t0=Date.now();$('time').textContent='00:00';$('time').classList.add('on');
-  tick=setInterval(()=>$('time').textContent=fmt((Date.now()-t0)/1000),250);
+  tick=setInterval(()=>{
+    $('time').textContent=fmt((Date.now()-t0)/1000);
+    /* watchdog: if iPhone pauses the camera picture (e.g. Low Power Mode), start it again */
+    if(cam.paused&&stream)cam.play().catch(()=>{});
+    const vt=vTrack();if(vt&&vt.readyState==='ended')toast('Camera stopped. Tap stop to save what was recorded.',4000);
+  },250);
   play();
 }
 function stopRec(){
